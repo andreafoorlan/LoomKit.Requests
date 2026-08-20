@@ -4,7 +4,7 @@ using LoomKit.Requests.Contracts;
 using LoomKit.Requests.Defaults;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace LoomKit;
+namespace LoomKit.Requests;
 
 public static class DependencyInjection
 {
@@ -47,12 +47,6 @@ public static class DependencyInjection
     {
         // call generic add method
         return AddRequestSender<DefaultRequestSender, DefaultRequestSenderOptionsBuilder, DefaultRequestSenderOptions>(services, optionsBuilder);
-    }
-
-    // convenience overload, defaults to the same lifetime RequestSenderOptions defaults to
-    public static IServiceCollection AddRequestHandlersFromAssemblies(this IServiceCollection services, params Assembly[] assemblies)
-    {
-        return AddRequestHandlersFromAssemblies(services, ServiceLifetime.Scoped, assemblies);
     }
 
     // Scans the given assemblies for concrete, closed IRequestHandler<>/IRequestHandler<,> implementations

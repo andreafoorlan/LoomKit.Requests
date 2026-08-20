@@ -6,6 +6,7 @@ namespace LoomKit.Requests.Abstracts;
 public abstract class RequestSenderOptionsBuilder<TRequestSenderOptions>
     where TRequestSenderOptions : RequestSenderOptions, new()
 {
+    private ServiceLifetime _serviceLifeTime = ServiceLifetime.Scoped;
     private readonly LinkedList<Type> _requestMiddlewareTypes;
     private readonly LinkedList<Type> _requestResponseMiddlewareTypes;
 
@@ -14,6 +15,13 @@ public abstract class RequestSenderOptionsBuilder<TRequestSenderOptions>
         // inits
         _requestMiddlewareTypes = new LinkedList<Type>();
         _requestResponseMiddlewareTypes = new LinkedList<Type>();
+    }
+
+    public RequestSenderOptionsBuilder<TRequestSenderOptions> WithLifetime(ServiceLifetime serviceLifetime)
+    {
+        _serviceLifeTime = serviceLifetime;
+
+        return this;
     }
 
     public RequestSenderOptionsBuilder<TRequestSenderOptions> ClearRequestMiddlewares()
@@ -85,7 +93,7 @@ public abstract class RequestSenderOptionsBuilder<TRequestSenderOptions>
         //
         return new TRequestSenderOptions()
         {
-            ServiceLifetime = ServiceLifetime.Scoped,
+            ServiceLifetime = _serviceLifeTime,
             RequestMiddlewareTypes = _requestMiddlewareTypes.ToImmutableList(),
             RequestResponseMiddlewareTypes = _requestResponseMiddlewareTypes.ToImmutableList()
         };

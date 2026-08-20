@@ -137,10 +137,10 @@ services.AddDefaultRequestSender(options => { });
 ...or scan one or more assemblies for every closed `IRequestHandler<>`/`IRequestHandler<,>` implementation and register them all at once — no extra package required, this is built in:
 
 ```csharp
-services.AddRequestHandlersFromAssemblies(typeof(Program).Assembly);
+services.AddRequestHandlersFromAssemblies(ServiceLifetime.Scoped, typeof(Program).Assembly);
 
-// or with an explicit lifetime (defaults to Scoped, same as AddDefaultRequestSender):
-services.AddRequestHandlersFromAssemblies(ServiceLifetime.Singleton, typeof(Program).Assembly, typeof(SomeOtherModule).Assembly);
+// or across multiple assemblies, with whatever lifetime you need:
+services.AddRequestHandlersFromAssemblies(ServiceLifetime.Scoped, typeof(Program).Assembly, typeof(SomeOtherModule).Assembly);
 
 services.AddDefaultRequestSender(options => { });
 ```

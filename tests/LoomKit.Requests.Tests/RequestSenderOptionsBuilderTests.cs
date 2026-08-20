@@ -67,4 +67,18 @@ public class RequestSenderOptionsBuilderTests
 
         Assert.Equal(ServiceLifetime.Scoped, options.ServiceLifetime);
     }
+
+    [Theory]
+    [InlineData(ServiceLifetime.Singleton)]
+    [InlineData(ServiceLifetime.Scoped)]
+    [InlineData(ServiceLifetime.Transient)]
+    public void WithLifetime_OverridesServiceLifetime_OnBuiltOptions(ServiceLifetime lifetime)
+    {
+        var builder = new DefaultRequestSenderOptionsBuilder()
+            .WithLifetime(lifetime);
+
+        var options = builder.Build();
+
+        Assert.Equal(lifetime, options.ServiceLifetime);
+    }
 }
