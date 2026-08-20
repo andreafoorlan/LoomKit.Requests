@@ -10,6 +10,7 @@ public abstract class RequestMiddleware<TRequest> : IRequestHandler<TRequest>
     public RequestMiddleware(IRequestHandler<TRequest> nextHandler)
     {
         // deps
+        ArgumentNullException.ThrowIfNull(nextHandler);
         _nextHandler = nextHandler;
     }
 
@@ -24,6 +25,7 @@ public abstract class RequestMiddleware<TRequest, TResponse> : IRequestHandler<T
     public RequestMiddleware(IRequestHandler<TRequest, TResponse> nextHandler)
     {
         // deps
+        ArgumentNullException.ThrowIfNull(nextHandler);
         _nextHandler = nextHandler;
     }
 

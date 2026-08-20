@@ -40,7 +40,6 @@ public static class DependencyInjection
         return services;
     }
 
-    // TODO: implement default
     public static IServiceCollection AddDefaultRequestSender(this IServiceCollection services, Action<DefaultRequestSenderOptionsBuilder> optionsBuilder)
     {
         // call generic add method

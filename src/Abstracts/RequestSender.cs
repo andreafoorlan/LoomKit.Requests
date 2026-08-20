@@ -10,6 +10,7 @@ public abstract class RequestSender<TRequestSenderOptions> : IRequestSender
     public RequestSender(TRequestSenderOptions requestSenderOptions)
     {
         // deps
+        ArgumentNullException.ThrowIfNull(requestSenderOptions);
         _requestSenderOptions = requestSenderOptions;
     }
 

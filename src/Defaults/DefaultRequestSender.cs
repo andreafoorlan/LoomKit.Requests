@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Reflection;
 using LoomKit.Requests.Abstracts;
 using LoomKit.Requests.Contracts;
 using LoomKit.Requests.Telemetry;
@@ -8,11 +10,26 @@ namespace LoomKit.Requests.Defaults;
 
 public class DefaultRequestSender : RequestSender<DefaultRequestSenderOptions>
 {
+    // Pipeline "plans" (which handler/middleware types to close and how to build them) only
+    // depend on the request/response types and on the options instance, never on a specific
+    // request value, so they can be computed once and reused for every SendAsync call instead
+    // of re-running reflection (GetMethod/MakeGenericType/MakeGenericMethod) each time.
+    // Keyed on the options instance (reference equality) rather than globally, so two
+    // differently configured senders of this same concrete type don't share a cache entry.
+    private static readonly ConcurrentDictionary<(RequestSenderOptions Options, Type RequestType), RequestPlan> _requestPlanCache = new();
+    private static readonly ConcurrentDictionary<(RequestSenderOptions Options, Type RequestType, Type ResponseType), RequestResponsePlan> _requestResponsePlanCache = new();
+    private static readonly ConcurrentDictionary<(Type RequestType, Type ResponseType), MethodInfo> _innerRequestResponseSendAsyncMethodCache = new();
+
+    private static readonly MethodInfo _innerRequestResponseSendAsyncDefinition =
+        typeof(DefaultRequestSender).GetMethod(nameof(InnerRequestResponseSendAsync), BindingFlags.NonPublic | BindingFlags.Instance)
+        ?? throw new InvalidOperationException($"Could not locate method {nameof(InnerRequestResponseSendAsync)}.");
+
     private readonly IServiceProvider _serviceProvider;
 
     public DefaultRequestSender(DefaultRequestSenderOptions requestSenderOptions, IServiceProvider serviceProvider) : base(requestSenderOptions)
     {
         // deps
+        ArgumentNullException.ThrowIfNull(serviceProvider);
         _serviceProvider = serviceProvider;
     }
 
@@ -28,12 +45,16 @@ public class DefaultRequestSender : RequestSender<DefaultRequestSenderOptions>
         var requestType = request.GetType();
         var responseType = typeof(TResponse);
 
-        //
-        var methodInfo = this.GetType().GetMethod(nameof(InnerRequestResponseSendAsync), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        var closedMethodInfo = methodInfo!.MakeGenericMethod(requestType, responseType);
+        // the sender only knows TResponse at compile time, not the concrete TRequest, so we
+        // still need a reflection call here - but the closed MethodInfo itself is cached so we
+        // pay MakeGenericMethod's cost once per (requestType, responseType) pair, not per call.
+        var closedMethodInfo = _innerRequestResponseSendAsyncMethodCache.GetOrAdd(
+            (requestType, responseType),
+            static (key, definition) => definition.MakeGenericMethod(key.RequestType, key.ResponseType),
+            _innerRequestResponseSendAsyncDefinition);
 
         //
-        var sendTask = (Task<TResponse?>)closedMethodInfo?.Invoke(this, [request, cancellationToken])!;
+        var sendTask = (Task<TResponse?>)closedMethodInfo.Invoke(this, [request, cancellationToken])!;
 
         //
         var response = await sendTask;
@@ -42,25 +63,36 @@ public class DefaultRequestSender : RequestSender<DefaultRequestSenderOptions>
         return response!;
     }
 
-    protected virtual async Task InnerRequestSendAsync<TRequest>(TRequest request, CancellationToken? cancellationToken = null)
+    protected virtual async Task InnerRequestSendAsync<TRequest>(TRequest request, CancellationToken cancellationToken = default)
         where TRequest : IRequest
     {
         // get request type
         var requestType = typeof(TRequest);
 
-        // get request handler
-        var requestHandlerClosedType = typeof(IRequestHandler<>).MakeGenericType(requestType);
-        var requestHandlerClosedInstance = (IRequestHandler<TRequest>)_serviceProvider.GetRequiredService(requestHandlerClosedType);
+        // get (or build once) the plan describing which handler/middleware types to close and how to construct them
+        var plan = _requestPlanCache.GetOrAdd((_requestSenderOptions, requestType), static key =>
+        {
+            var (options, reqType) = key;
+            var handlerType = typeof(IRequestHandler<>).MakeGenericType(reqType);
 
-        // create the middleware pipeline from middleware types
+            // built in reverse so the first-registered middleware ends up outermost (executes first)
+            var middlewareFactories = options.RequestMiddlewareTypes
+                .Reverse()
+                .Select(middlewareType => ActivatorUtilities.CreateFactory(middlewareType.MakeGenericType(reqType), [handlerType]))
+                .ToArray();
+
+            return new RequestPlan(handlerType, middlewareFactories);
+        });
+
+        // get request handler
+        var requestHandlerClosedInstance = (IRequestHandler<TRequest>)_serviceProvider.GetRequiredService(plan.HandlerType);
+
+        // create the middleware pipeline from the cached factories
         var currentRequestHandler = requestHandlerClosedInstance;
 
-        foreach (var requestMiddlewareType in _requestSenderOptions.RequestMiddlewareTypes.AsEnumerable().Reverse())
+        foreach (var middlewareFactory in plan.MiddlewareFactories)
         {
-            var requestMiddlewareClosedType = requestMiddlewareType.MakeGenericType(requestType);
-            var requestMiddlewareClosedInstance = (IRequestHandler<TRequest>)ActivatorUtilities.CreateInstance(_serviceProvider, requestMiddlewareClosedType, currentRequestHandler);
-
-            currentRequestHandler = requestMiddlewareClosedInstance;
+            currentRequestHandler = (IRequestHandler<TRequest>)middlewareFactory(_serviceProvider, [currentRequestHandler]);
         }
 
         using var activity = RequestsActivitySource.Source.StartActivity($"Send {requestType.Name}", ActivityKind.Internal);
@@ -68,41 +100,46 @@ public class DefaultRequestSender : RequestSender<DefaultRequestSenderOptions>
 
         try
         {
-            await currentRequestHandler.HandleAsync(request);
+            await currentRequestHandler.HandleAsync(request, cancellationToken);
         }
         catch (Exception ex)
         {
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-            activity?.AddEvent(new ActivityEvent("exception", tags: new ActivityTagsCollection
-            {
-                ["exception.type"] = ex.GetType().FullName!,
-                ["exception.message"] = ex.Message,
-                ["exception.stacktrace"] = ex.StackTrace ?? ""
-            }));
+            RecordException(activity, ex);
             throw;
         }
     }
 
-    protected virtual async Task<TResponse?> InnerRequestResponseSendAsync<TRequest, TResponse>(TRequest request, CancellationToken? cancellationToken = null)
+    protected virtual async Task<TResponse?> InnerRequestResponseSendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
         where TRequest : IRequest<TResponse>
     {
         // get request and response types
         var requestType = typeof(TRequest);
         var responseType = typeof(TResponse);
 
-        // get request handler
-        var requestHandlerClosedType = typeof(IRequestHandler<,>).MakeGenericType(requestType, responseType);
-        var requestHandlerClosedInstance = (IRequestHandler<TRequest, TResponse>)_serviceProvider.GetRequiredService(requestHandlerClosedType);
+        // get (or build once) the plan describing which handler/middleware types to close and how to construct them
+        var plan = _requestResponsePlanCache.GetOrAdd((_requestSenderOptions, requestType, responseType), static key =>
+        {
+            var (options, reqType, respType) = key;
+            var handlerType = typeof(IRequestHandler<,>).MakeGenericType(reqType, respType);
 
-        // create the middleware pipeline from middleware types
+            // built in reverse so the first-registered middleware ends up outermost (executes first)
+            var middlewareFactories = options.RequestResponseMiddlewareTypes
+                .Reverse()
+                .Select(middlewareType => ActivatorUtilities.CreateFactory(middlewareType.MakeGenericType(reqType, respType), [handlerType]))
+                .ToArray();
+
+            return new RequestResponsePlan(handlerType, middlewareFactories);
+        });
+
+        // get request handler
+        var requestHandlerClosedInstance = (IRequestHandler<TRequest, TResponse>)_serviceProvider.GetRequiredService(plan.HandlerType);
+
+        // create the middleware pipeline from the cached factories
         var currentRequestHandler = requestHandlerClosedInstance;
 
-        foreach (var requestMiddlewareType in _requestSenderOptions.RequestResponseMiddlewareTypes.AsEnumerable().Reverse())
+        foreach (var middlewareFactory in plan.MiddlewareFactories)
         {
-            var requestMiddlewareClosedType = requestMiddlewareType.MakeGenericType(requestType, responseType);
-            var requestMiddlewareClosedInstance = (IRequestHandler<TRequest, TResponse>)ActivatorUtilities.CreateInstance(_serviceProvider, requestMiddlewareClosedType, currentRequestHandler);
-
-            currentRequestHandler = requestMiddlewareClosedInstance;
+            currentRequestHandler = (IRequestHandler<TRequest, TResponse>)middlewareFactory(_serviceProvider, [currentRequestHandler]);
         }
 
         using var activity = RequestsActivitySource.Source.StartActivity($"Send {requestType.Name}", ActivityKind.Internal);
@@ -111,20 +148,31 @@ public class DefaultRequestSender : RequestSender<DefaultRequestSenderOptions>
 
         try
         {
-            var response = await currentRequestHandler.HandleAsync(request);
-
-            return response;
+            return await currentRequestHandler.HandleAsync(request, cancellationToken);
         }
         catch (Exception ex)
         {
-            activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-            activity?.AddEvent(new ActivityEvent("exception", tags: new ActivityTagsCollection
-            {
-                ["exception.type"] = ex.GetType().FullName!,
-                ["exception.message"] = ex.Message,
-                ["exception.stacktrace"] = ex.StackTrace ?? ""
-            }));
+            RecordException(activity, ex);
             throw;
         }
     }
+
+    // Records the exception on the Activity using the framework's own OpenTelemetry-conformant
+    // helper instead of hand-building tags. Note for consumers: this attaches the full exception
+    // (including its Message and stack trace) to the Activity, so it will flow to whatever
+    // tracing backend/exporter is configured - avoid throwing exceptions that carry secrets or
+    // PII in their Message from request handlers if that telemetry pipeline isn't access-controlled
+    // the same way your application logs are.
+    private static void RecordException(Activity? activity, Exception exception)
+    {
+        if (activity is null)
+            return;
+
+        activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+        activity.AddException(exception);
+    }
+
+    private sealed record RequestPlan(Type HandlerType, ObjectFactory[] MiddlewareFactories);
+
+    private sealed record RequestResponsePlan(Type HandlerType, ObjectFactory[] MiddlewareFactories);
 }

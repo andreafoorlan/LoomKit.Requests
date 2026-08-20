@@ -46,12 +46,8 @@ public abstract class RequestSenderOptionsBuilder<TRequestSenderOptions>
             throw new ArgumentException("Middleware type must be an open generic type", nameof(requestMiddlewareType));
         }
 
-        // check if middlewareType implements JobMiddleware<>
-        var implements = requestMiddlewareType
-            .GetInterfaces()
-            .Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(RequestMiddleware<>));
-
-        if (!implements)
+        // check if middlewareType derives from RequestMiddleware<>
+        if (!DerivesFromOpenGeneric(requestMiddlewareType, typeof(RequestMiddleware<>)))
             throw new ArgumentException("Middleware type must implement RequestMiddleware<>", nameof(requestMiddlewareType));
 
         // add as last to list
@@ -73,25 +69,8 @@ public abstract class RequestSenderOptionsBuilder<TRequestSenderOptions>
             throw new ArgumentException("Middleware type must be an open generic type", nameof(requestResponseMiddlewareType));
         }
 
-        // check if middlewareType implements JobMiddleware<>
-        var baseTypes = new List<Type>();
-
-        var currentBaseType = requestResponseMiddlewareType;
-
-        while (currentBaseType.BaseType is not null)
-        {
-            // add to list
-            baseTypes.Add(currentBaseType.BaseType);
-
-            // move to next
-            currentBaseType = currentBaseType.BaseType;
-        }
-
-        var isValidMiddleware = baseTypes
-            .Any(bt => bt.IsGenericType && bt.GetGenericTypeDefinition() == typeof(RequestMiddleware<,>));
-
-
-        if (!isValidMiddleware)
+        // check if middlewareType derives from RequestMiddleware<,>
+        if (!DerivesFromOpenGeneric(requestResponseMiddlewareType, typeof(RequestMiddleware<,>)))
             throw new ArgumentException("Middleware type must implement RequestMiddleware<,>", nameof(requestResponseMiddlewareType));
 
         // add as last to list
@@ -110,5 +89,19 @@ public abstract class RequestSenderOptionsBuilder<TRequestSenderOptions>
             RequestMiddlewareTypes = _requestMiddlewareTypes.ToImmutableList(),
             RequestResponseMiddlewareTypes = _requestResponseMiddlewareTypes.ToImmutableList()
         };
+    }
+
+    // Walks the base-type chain (not GetInterfaces(), since RequestMiddleware<> and
+    // RequestMiddleware<,> are abstract classes, not interfaces) looking for a base type
+    // closing the given open generic definition.
+    private static bool DerivesFromOpenGeneric(Type type, Type openGenericBaseType)
+    {
+        for (var currentBaseType = type.BaseType; currentBaseType is not null; currentBaseType = currentBaseType.BaseType)
+        {
+            if (currentBaseType.IsGenericType && currentBaseType.GetGenericTypeDefinition() == openGenericBaseType)
+                return true;
+        }
+
+        return false;
     }
 }
