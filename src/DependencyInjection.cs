@@ -4,11 +4,12 @@ using LoomKit.Requests.Contracts;
 using LoomKit.Requests.Defaults;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace LoomKit.Requests;
+namespace LoomKit;
 
 public static class DependencyInjection
 {
     private static readonly Type[] _requestHandlerOpenGenericTypes = [typeof(IRequestHandler<>), typeof(IRequestHandler<,>)];
+
     public static IServiceCollection AddRequestSender<TRequestSender, TRequestSenderOptionsBuilder, TRequestSenderOptions>(this IServiceCollection services, Action<TRequestSenderOptionsBuilder> optionsBuilder)
         where TRequestSender : RequestSender<TRequestSenderOptions>
         where TRequestSenderOptionsBuilder : RequestSenderOptionsBuilder<TRequestSenderOptions>, new()

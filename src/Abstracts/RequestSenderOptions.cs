@@ -10,7 +10,7 @@ public abstract class RequestSenderOptions
     public ServiceLifetime ServiceLifetime { get; init; } = ServiceLifetime.Scoped;
 
     /*
-    * Read-Only lists of middlewares executed on each reques, can be modified earlier using builder
+    * Read-Only lists of middlewares executed on each request, can be modified earlier using builder
     */
     public IReadOnlyList<Type> RequestMiddlewareTypes { get; init; } = [];
     public IReadOnlyList<Type> RequestResponseMiddlewareTypes { get; init; } = [];

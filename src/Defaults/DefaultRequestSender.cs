@@ -72,39 +72,43 @@ public class DefaultRequestSender : RequestSender<DefaultRequestSenderOptions>
         // get (or build once) the plan describing which handler/middleware types to close and how to construct them
         var plan = _requestPlanCache.GetOrAdd((_requestSenderOptions, requestType), static key =>
         {
-            var (options, reqType) = key;
-            var handlerType = typeof(IRequestHandler<>).MakeGenericType(reqType);
+            // build concrete handler type
+            var (options, requestType) = key;
+            var handlerType = typeof(IRequestHandler<>).MakeGenericType(requestType);
 
             // built in reverse so the first-registered middleware ends up outermost (executes first)
             var middlewareFactories = options.RequestMiddlewareTypes
                 .Reverse()
-                .Select(middlewareType => ActivatorUtilities.CreateFactory(middlewareType.MakeGenericType(reqType), [handlerType]))
+                .Select(middlewareType => ActivatorUtilities.CreateFactory(middlewareType.MakeGenericType(requestType), [handlerType]))
                 .ToArray();
 
             return new RequestPlan(handlerType, middlewareFactories);
         });
 
-        // get request handler
+        // get request handler instance
         var requestHandlerClosedInstance = (IRequestHandler<TRequest>)_serviceProvider.GetRequiredService(plan.HandlerType);
 
         // create the middleware pipeline from the cached factories
-        var currentRequestHandler = requestHandlerClosedInstance;
+        var currentHandler = requestHandlerClosedInstance;
+        var handlerType = requestHandlerClosedInstance!.GetType();
+
+        // 
+        using var sendActivity = RequestsActivitySource.Source.StartActivity($"request.send {requestType.Name}", ActivityKind.Internal);
+        sendActivity?.SetTag("request.type", requestType.FullName);
+        sendActivity?.SetTag("handler.type", handlerType.FullName);
 
         foreach (var middlewareFactory in plan.MiddlewareFactories)
         {
-            currentRequestHandler = (IRequestHandler<TRequest>)middlewareFactory(_serviceProvider, [currentRequestHandler]);
+            currentHandler = (IRequestHandler<TRequest>)middlewareFactory(_serviceProvider, [currentHandler]);
         }
-
-        using var activity = RequestsActivitySource.Source.StartActivity($"Send {requestType.Name}", ActivityKind.Internal);
-        activity?.SetTag("request.type", requestType.FullName);
 
         try
         {
-            await currentRequestHandler.HandleAsync(request, cancellationToken);
+            await currentHandler.HandleAsync(request, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception exception)
         {
-            RecordException(activity, ex);
+            RecordException(sendActivity, exception);
             throw;
         }
     }
@@ -135,24 +139,26 @@ public class DefaultRequestSender : RequestSender<DefaultRequestSenderOptions>
         var requestHandlerClosedInstance = (IRequestHandler<TRequest, TResponse>)_serviceProvider.GetRequiredService(plan.HandlerType);
 
         // create the middleware pipeline from the cached factories
-        var currentRequestHandler = requestHandlerClosedInstance;
+        var currentHandler = requestHandlerClosedInstance;
+        var handlerType = requestHandlerClosedInstance!.GetType();
 
         foreach (var middlewareFactory in plan.MiddlewareFactories)
         {
-            currentRequestHandler = (IRequestHandler<TRequest, TResponse>)middlewareFactory(_serviceProvider, [currentRequestHandler]);
+            currentHandler = (IRequestHandler<TRequest, TResponse>)middlewareFactory(_serviceProvider, [currentHandler]);
         }
 
-        using var activity = RequestsActivitySource.Source.StartActivity($"Send {requestType.Name}", ActivityKind.Internal);
-        activity?.SetTag("request.type", requestType.FullName);
-        activity?.SetTag("response.type", responseType.FullName);
+        using var sendActivity = RequestsActivitySource.Source.StartActivity($"request.send {requestType.Name}", ActivityKind.Internal);
+        sendActivity?.SetTag("request.type", requestType.FullName);
+        sendActivity?.SetTag("response.type", responseType.FullName);
+        sendActivity?.SetTag("handler.type", handlerType.FullName);
 
         try
         {
-            return await currentRequestHandler.HandleAsync(request, cancellationToken);
+            return await currentHandler.HandleAsync(request, cancellationToken);
         }
         catch (Exception ex)
         {
-            RecordException(activity, ex);
+            RecordException(sendActivity, ex);
             throw;
         }
     }
@@ -171,6 +177,7 @@ public class DefaultRequestSender : RequestSender<DefaultRequestSenderOptions>
         activity.SetStatus(ActivityStatusCode.Error, exception.Message);
         activity.AddException(exception);
     }
+
 
     private sealed record RequestPlan(Type HandlerType, ObjectFactory[] MiddlewareFactories);
 
