@@ -25,7 +25,7 @@ Not published to NuGet yet, so reference the source directly. The recommended wa
 ### As a git submodule (recommended)
 
 ```bash
-git submodule add https://github.com/<your-account>/LoomKit.Requests.git external/LoomKit.Requests
+git submodule add https://github.com/andreafoorlan/LoomKit.Requests.git external/LoomKit.Requests
 cd external/LoomKit.Requests
 git checkout v1.0.0
 cd ../..
