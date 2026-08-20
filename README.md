@@ -119,7 +119,7 @@ public sealed class GetUserQueryHandler : IRequestHandler<GetUserQuery, UserDto>
 
 ### 2. Register handlers and the sender in DI
 
-Handlers are plain DI services — register them yourself with whatever lifetime fits (there is currently no automatic assembly-scanning registration):
+Handlers are plain DI services. Register them one by one:
 
 ```csharp
 services.AddScoped<IRequestHandler<PingCommand>, PingCommandHandler>();
@@ -127,6 +127,19 @@ services.AddScoped<IRequestHandler<GetUserQuery, UserDto>, GetUserQueryHandler>(
 
 services.AddDefaultRequestSender(options => { });
 ```
+
+...or scan one or more assemblies for every closed `IRequestHandler<>`/`IRequestHandler<,>` implementation and register them all at once — no extra package required, this is built in:
+
+```csharp
+services.AddRequestHandlersFromAssemblies(typeof(Program).Assembly);
+
+// or with an explicit lifetime (defaults to Scoped, same as AddDefaultRequestSender):
+services.AddRequestHandlersFromAssemblies(ServiceLifetime.Singleton, typeof(Program).Assembly, typeof(SomeOtherModule).Assembly);
+
+services.AddDefaultRequestSender(options => { });
+```
+
+Calling it more than once, or passing overlapping assemblies, won't produce duplicate registrations. Note it only picks up **closed, concrete** handler classes — an open-generic handler (e.g. `class FallbackHandler<TRequest> : IRequestHandler<TRequest>`) isn't discovered and must still be registered by hand: `services.AddScoped(typeof(IRequestHandler<>), typeof(FallbackHandler<>));`.
 
 `AddDefaultRequestSender` registers `IRequestSender` (as `ServiceLifetime.Scoped` by default) backed by `DefaultRequestSender`.
 
