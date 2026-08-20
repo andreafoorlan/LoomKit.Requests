@@ -20,9 +20,17 @@ A lightweight mediator library for .NET: send requests (with or without a respon
 
 ## Installation
 
-Not published to NuGet yet, so reference the source directly. The recommended way is as a git submodule pinned to a release tag, so an update to this repo never silently changes what you build against.
+### Via NuGet (recommended)
 
-### As a git submodule (recommended)
+```bash
+dotnet add package LoomKit.Requests
+```
+
+Available on [nuget.org](https://www.nuget.org/packages/LoomKit.Requests) once the first tagged release (`v1.0.0`) has been published — a package version is published automatically for every `vX.Y.Z` tag pushed to this repo.
+
+If you'd rather build against the source directly instead (e.g. to track `main`, or to debug/modify the library alongside your app), two options:
+
+### As a git submodule
 
 ```bash
 git submodule add https://github.com/andreafoorlan/LoomKit.Requests.git external/LoomKit.Requests
@@ -67,8 +75,6 @@ If you're vendoring the source directly instead of using a submodule:
 ```xml
 <ProjectReference Include="..\path\to\LoomKit.Requests\src\LoomKit.Requests.csproj" />
 ```
-
-A NuGet package may follow later.
 
 ## Core concepts
 
