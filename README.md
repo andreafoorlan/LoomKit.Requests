@@ -37,7 +37,7 @@ dotnet add package LoomKit.Requests                # application layer: wire up 
 dotnet add package LoomKit.Requests
 ```
 
-Available on [nuget.org](https://www.nuget.org/packages/LoomKit.Requests) once the first tagged release (`v1.0.0`) has been published — a package version is published automatically for every `vX.Y.Z` tag pushed to this repo.
+Available on [nuget.org](https://www.nuget.org/packages/LoomKit.Requests) — a package version is published automatically for every `vX.Y.Z` tag pushed to this repo.
 
 If you'd rather build against the source directly instead (e.g. to track `main`, or to debug/modify the library alongside your app), two options:
 
