@@ -16,7 +16,18 @@ A lightweight mediator library for .NET: send requests (with or without a respon
 ## Requirements
 
 - .NET 10 or later
-- No runtime dependency beyond `Microsoft.Extensions.DependencyInjection.Abstractions`
+- Depends on [`LoomKit.Requests.Abstractions`](https://github.com/andreafoorlan/LoomKit.Requests.Abstractions) (the interfaces and abstract base types, in their own package) and `Microsoft.Extensions.DependencyInjection.Abstractions` — no other runtime dependency
+
+## Architecture: split from `LoomKit.Requests.Abstractions`
+
+The interfaces (`IRequest`, `IRequestHandler<>`, `IRequestSender`) and abstract base types (`RequestMiddleware<>`, `RequestSender<>`, `RequestSenderOptions`, `RequestSenderOptionsBuilder<>`) live in the separate, lighter [`LoomKit.Requests.Abstractions`](https://github.com/andreafoorlan/LoomKit.Requests.Abstractions) package, which this package references. `LoomKit.Requests` adds the concrete pieces on top: `DefaultRequestSender`, the DI registration helpers, assembly-scanning handler discovery, and tracing.
+
+This means a project that only needs to *define* requests/handlers — typically a domain/DDD class library that shouldn't know how requests get dispatched — can depend on `LoomKit.Requests.Abstractions` alone, keeping the concrete mediator implementation confined to your application/composition-root layer:
+
+```bash
+dotnet add package LoomKit.Requests.Abstractions   # domain layer: define IRequest/IRequestHandler
+dotnet add package LoomKit.Requests                # application layer: wire up the sender
+```
 
 ## Installation
 
